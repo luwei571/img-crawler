@@ -1,0 +1,15 @@
+{
+  "name": "img-crawler-local",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Local temporary image crawler - optimized build",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "cheerio": "^1.0.0",
+    "image-size": "^1.1.1"
+  }
+}
