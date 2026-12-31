@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>img-crawler · 图片采集系统在线演示</title>
+  <meta name="description" content="img-crawler 本地图片采集系统在线交互演示：页面与图片采集、服务端分页、断点续采、去重过滤、任务管理与安全防护。" />
+  <meta property="og:title" content="img-crawler · 图片采集系统在线演示" />
+  <meta property="og:description" content="Node.js + Cheerio 本地图片采集系统，支持断点续采、去重过滤、SSRF 防护与任务管理。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://img-crawler.sceau.de/" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%235b7fd6'/%3E%3Ccircle cx='35' cy='36' r='12' fill='%23ffd166'/%3E%3Cpath d='M18 78l22-28 16 18 12-13 16 23z' fill='%23fff'/%3E%3C/svg%3E" />
+  <style>
+:root {
+  --bg: #f4f6fa;
+  --panel: #ffffff;
+  --ink: #1c2333;
+  --muted: #7c869c;
+  --line: #e6ebf3;
+  --accent: #5b7fd6;
+  --accent-soft: #eaf0fc;
+  --danger: #d9534f;
+  --sidebar: #161b26;
+  --sidebar-ink: #e8edf6;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  min-height: 100vh;
+}
+
+/* 侧边栏 */
+.sidebar {
+  width: 340px;
+  flex-shrink: 0;
+  background: var(--sidebar);
+  color: var(--sidebar-ink);
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.brand { display: flex; gap: 12px; align-items: center; }
+.brand-logo { font-size: 28px; }
+.brand h1 { font-size: 18px; font-weight: 600; }
+.brand .sub { font-size: 12px; color: #93a0b8; margin-top: 2px; }
+
+.panel {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel-title { font-size: 13px; color: #93a0b8; margin-bottom: 6px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.field span { font-size: 12px; color: #b7c1d6; }
+.field input[type="text"],
+.field input[type="number"],
+.field select {
+  background: #0f131c;
+  border: 1px solid #2c3547;
+  border-radius: 8px;
+  color: var(--sidebar-ink);
+  padding: 9px 10px;
+  font-size: 13px;
+  outline: none;
+}
+.field input:focus { border-color: var(--accent); }
+.row { display: flex; gap: 12px; }
+.checkbox { flex-direction: row; align-items: center; gap: 8px; }
+.checkbox input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+.actions { display: flex; gap: 10px; }
+.btn {
+  flex: 1;
+  border: none;
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: opacity .15s, transform .1s;
+}
+.btn:active { transform: scale(.98); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { opacity: .9; }
+.btn.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+.btn.danger:disabled { opacity: .35; cursor: not-allowed; }
+
+.history select {
+  width: 100%;
+  background: #0f131c;
+  border: 1px solid #2c3547;
+  border-radius: 8px;
+  color: var(--sidebar-ink);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.history-meta { font-size: 12px; color: #93a0b8; margin-top: 8px; line-height: 1.6; }
+.tip { font-size: 11px; color: #7c869c; line-height: 1.6; }
+
+/* 主区 */
+.main { flex: 1; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
+
+.stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+}
+.stat { display: flex; flex-direction: column; gap: 4px; min-width: 76px; }
+.stat-label { font-size: 11px; color: var(--muted); }
+.stat span:last-child, .stat { font-size: 16px; font-weight: 600; }
+
+.badge { font-size: 13px; padding: 3px 10px; border-radius: 20px; font-weight: 500; }
+.badge.idle { background: #eef1f6; color: var(--muted); }
+.badge.running { background: var(--accent-soft); color: var(--accent); }
+.badge.done { background: #e6f4ea; color: #2e9e57; }
+.badge.stopped { background: #fff4e5; color: #d98a1f; }
+.badge.error { background: #fdecec; color: var(--danger); }
+
+.gallery-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.gallery-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.gallery-head h2 { font-size: 16px; }
+.muted { color: var(--muted); font-size: 12px; }
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.card {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f0f3f8;
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--line);
+}
+.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 8px 10px;
+  background: linear-gradient(transparent, rgba(15,19,28,.82));
+  color: #fff;
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity .15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card:hover .overlay { opacity: 1; }
+.gallery-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.gallery-actions .select-all { display: flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; }
+.gallery-actions .danger {
+  border: 1px solid rgba(160,74,74,.3); background: #fff; color: #a04a4a;
+  border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; transition: .16s;
+}
+.gallery-actions .danger:hover:not(:disabled) { background: rgba(160,74,74,.06); border-color: #a04a4a; }
+.gallery-actions .danger:disabled { opacity: .45; cursor: not-allowed; }
+.card-select {
+  position: absolute; top: 8px; left: 8px; width: 16px; height: 16px; z-index: 3;
+  accent-color: #5365e9; cursor: pointer;
+}
+.card-delete {
+  position: absolute; top: 6px; right: 6px; z-index: 3; width: 22px; height: 22px;
+  border: 0; border-radius: 50%; background: rgba(255,255,255,.92); color: #a04a4a;
+  font-size: 14px; line-height: 1; cursor: pointer; opacity: 0; transition: .15s;
+}
+.card:hover .card-delete { opacity: 1; }
+.card-delete:hover { background: #a04a4a; color: #fff; }
+.card.selected { outline: 2px solid #5365e9; outline-offset: -2px; }
+@media (max-width: 720px) {
+  .card-delete { opacity: 1; }
+}
+
+.empty, .failed-list { color: var(--muted); font-size: 13px; }
+.empty { padding: 40px 0; text-align: center; }
+
+.failed-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+.failed-panel summary { cursor: pointer; font-size: 13px; }
+.failed-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.failed-item { font-size: 12px; color: #b0504d; word-break: break-all; }
+
+/* 分页（每页固定数量，页面整体滚动，不做内部滚动） */
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.pager button {
+  border: 1px solid #dfe4f2;
+  background: #fff;
+  color: #46527a;
+  border-radius: 9px;
+  min-width: 34px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.pager button:hover:not(:disabled):not(.active) { border-color: #8f9ee8; color: #5365e9; }
+.pager button.active { background: #5365e9; border-color: #5365e9; color: #fff; cursor: default; }
+.pager button:disabled { opacity: .38; cursor: default; }
+.pager-info { color: #7c86a2; font-size: 12px; padding: 0 4px; }
+
+/* 优化版新增控件 */
+.sidebar { width: 372px; }
+.field input[type="password"] {
+  background: #0f131c;
+  border: 1px solid #2c3547;
+  border-radius: 8px;
+  color: var(--sidebar-ink);
+  padding: 9px 10px;
+  font-size: 13px;
+  outline: none;
+}
+.field input[type="password"]:focus { border-color: var(--accent); }
+
+.advanced {
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  padding-top: 12px;
+}
+.advanced summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #b7c1d6;
+  user-select: none;
+  list-style: none;
+}
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced summary::before { content: "▸ "; color: var(--accent); }
+.advanced[open] summary::before { content: "▾ "; }
+.advanced[open] { display: flex; flex-direction: column; gap: 14px; }
+.advanced[open] summary { margin-bottom: 0; }
+
+.history-meta { white-space: pre-line; word-break: break-all; }
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.task-btn {
+  background: #0f131c;
+  border: 1px solid #2c3547;
+  color: #dfe7f5;
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.task-btn:hover:not(:disabled) { border-color: var(--accent); }
+.task-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.task-btn.danger-text { color: #e58b88; border-color: #5a3030; }
+.task-link { color: #aebbe0; font-size: 12px; text-decoration: none; padding: 7px 4px; }
+.task-link:hover { color: #fff; text-decoration: underline; }
+
+/* ===== 在线演示补充样式 ===== */
+body { padding-top: 48px; }
+.demo-topbar {
+  position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: 120;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 18px; background: rgba(11, 15, 23, .96);
+  border-bottom: 1px solid rgba(255, 255, 255, .08); color: #e8edf6;
+  backdrop-filter: blur(8px);
+}
+.demo-brand { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.demo-logo { font-size: 20px; line-height: 1; }
+.demo-tag {
+  font-size: 11px; font-weight: 600; color: #9db7ff; background: rgba(91, 127, 214, .18);
+  border: 1px solid rgba(91, 127, 214, .35); border-radius: 999px; padding: 2px 9px;
+}
+.demo-top-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.demo-note { font-size: 12px; color: #8d99b3; margin-right: 4px; }
+.demo-btn {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 11px;
+  border-radius: 8px; border: 1px solid rgba(255, 255, 255, .16); background: transparent;
+  color: #dfe7f5; font-size: 12px; text-decoration: none; cursor: pointer; font-family: inherit;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.demo-btn:hover { border-color: #7c96e6; color: #fff; background: rgba(91, 127, 214, .12); }
+.demo-btn-primary { background: #5b7fd6; border-color: #5b7fd6; color: #fff; }
+.demo-btn-primary:hover { background: #6d8fe0; border-color: #6d8fe0; }
+.demo-about {
+  background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 12px; padding: 12px 14px; font-size: 12px; color: #b7c1d6;
+  line-height: 1.65; scroll-margin-top: 62px;
+}
+.demo-about summary { cursor: pointer; color: #e8edf6; font-size: 13px; font-weight: 600; list-style: none; user-select: none; }
+.demo-about summary::-webkit-details-marker { display: none; }
+.demo-about summary::before { content: "▸ "; color: var(--accent); }
+.demo-about[open] summary::before { content: "▾ "; }
+.demo-about p { margin-top: 8px; }
+.demo-about ul { margin: 8px 0 8px 18px; }
+.demo-about li { margin: 3px 0; }
+.demo-about pre {
+  margin: 8px 0; padding: 9px 10px; background: #0f131c; border: 1px solid #2c3547;
+  border-radius: 8px; color: #cfd8ea; font-size: 11px; line-height: 1.55;
+  white-space: pre-wrap; word-break: break-all; font-family: Consolas, "Courier New", monospace;
+}
+.demo-about a { color: #9db7ff; text-decoration: none; }
+.demo-about a:hover { text-decoration: underline; }
+.demo-toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 200; max-width: min(520px, calc(100vw - 32px));
+  transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+  background: #0f131c; color: #e8edf6; border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.5;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28); transition: opacity .2s, transform .2s;
+}
+.demo-toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 960px) {
+  body { flex-direction: column; }
+  .sidebar { width: 100%; flex-shrink: 1; }
+  .main { padding: 16px; }
+  .demo-note { display: none; }
+}
+@media (max-width: 620px) {
+  .demo-topbar { padding: 0 10px; }
+  .demo-name { display: none; }
+  .demo-btn { padding: 0 8px; font-size: 11px; }
+  .demo-tag { padding: 2px 7px; }
+}
+</style>
+</head>
+<body>
+<header class="demo-topbar">
+  <div class="demo-brand">
+    <span class="demo-logo">🖼️</span>
+    <span class="demo-name">img-crawler</span>
+    <span class="demo-tag">在线演示</span>
+  </div>
+  <div class="demo-top-actions">
+    <span class="demo-note">纯前端模拟数据 · 实际采集在本地运行</span>
+    <button type="button" class="demo-btn" data-demo-about>项目说明</button>
+    <a class="demo-btn demo-btn-primary" href="https://github.com/luwei571/img-crawler" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
+  </div>
+</header>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">🖼️</div>
+      <div>
+        <h1>图片采集系统</h1>
+        <p class="sub">本地图片采集系统 · 在线交互演示</p>
+      </div>
+    </div>
+
+    <details class="demo-about">
+      <summary>关于本项目 · 演示说明</summary>
+      <p>img-crawler 是一个基于 Node.js + Cheerio 的本地图片采集系统，自带 Web 管理界面，适合本机临时采集与验证图片站点。</p>
+      <ul>
+        <li>页面与图片采集：深度、并发、请求间隔、懒加载与 CSS 背景图解析</li>
+        <li>服务端分页、断点续采、失败重试、任务历史与 ZIP 导出</li>
+        <li>SHA-256 去重、尺寸/格式/体积过滤、URL 规范化</li>
+        <li>SSRF 防护、robots.txt 开关、同源校验与可选 API Token</li>
+      </ul>
+      <p>本页是纯前端的交互演示，采集过程、图片与统计数据均为模拟数据；真实采集请克隆仓库后本地运行：</p>
+      <pre>git clone https://github.com/luwei571/img-crawler.git
+cd img-crawler
+npm install
+npm start
+# 打开 http://127.0.0.1:8091/</pre>
+      <p><a href="https://github.com/luwei571/img-crawler" target="_blank" rel="noopener">查看 GitHub 仓库 ↗</a></p>
+    </details>
+    <form id="crawl-form" class="panel">
+      <label class="field">
+        <span>目标网址</span>
+        <input type="text" id="url" placeholder="https://example.com" autocomplete="off" />
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span>采集深度</span>
+          <input type="number" id="depth" min="0" max="5" value="1" />
+        </label>
+        <label class="field">
+          <span>采集速度（并发）</span>
+          <input type="number" id="concurrency" min="1" max="10" value="3" />
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field">
+          <span>请求间隔（毫秒）</span>
+          <input type="number" id="delayMs" min="0" max="5000" step="10" value="120" />
+        </label>
+        <label class="field checkbox">
+          <span>页面仅同域</span>
+          <input type="checkbox" id="sameSitePages" checked />
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field checkbox">
+          <span>图片仅同域</span>
+          <input type="checkbox" id="sameSiteImages" checked />
+        </label>
+        <label class="field checkbox">
+          <span>遵守 robots.txt</span>
+          <input type="checkbox" id="respectRobots" checked />
+        </label>
+      </div>
+
+      <details class="advanced">
+        <summary>高级设置</summary>
+
+        <div class="row">
+          <label class="field">
+            <span>最大页面数</span>
+            <input type="number" id="maxPages" min="1" max="20000" value="500" />
+          </label>
+          <label class="field">
+            <span>最大图片数</span>
+            <input type="number" id="maxImages" min="1" max="50000" value="2000" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最长运行时间（秒）</span>
+            <input type="number" id="maxDurationSec" min="5" max="86400" value="1800" />
+          </label>
+          <label class="field">
+            <span>单图最大体积（MB）</span>
+            <input type="number" id="maxImageMB" min="0.1" max="500" step="0.1" value="30" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最小宽度（像素）</span>
+            <input type="number" id="minWidth" min="0" max="50000" value="0" />
+          </label>
+          <label class="field">
+            <span>最小高度（像素）</span>
+            <input type="number" id="minHeight" min="0" max="50000" value="0" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最小图片大小（KB）</span>
+            <input type="number" id="minImageBytesKB" min="0" max="512000" value="0" />
+          </label>
+          <label class="field">
+            <span>允许格式（逗号分隔）</span>
+            <input type="text" id="allowedFormats" placeholder="留空=全部，如 jpg,png,webp" autocomplete="off" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>允许的图片域名（逗号分隔，可选）</span>
+          <input type="text" id="allowedImageHosts" placeholder="如 cdn.example.com, img.example.net" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>包含路径规则（逗号分隔，可选）</span>
+          <input type="text" id="includePaths" placeholder="如 /photos/*, /blog/*；留空=不限" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>排除路径规则（逗号分隔，可选）</span>
+          <input type="text" id="excludePaths" placeholder="如 /private/*, *.pdf" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>User-Agent</span>
+          <input type="text" id="userAgent" placeholder="留空使用默认 UA" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Referer（可选）</span>
+          <input type="text" id="referer" placeholder="https://example.com/" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Cookie（可选，不写入磁盘）</span>
+          <input type="password" id="cookie" placeholder="仅本次任务内存使用，不保存" autocomplete="off" />
+        </label>
+      </details>
+
+      <div class="actions">
+        <button type="submit" id="start-btn" class="btn primary">开始采集</button>
+        <button type="button" id="stop-btn" class="btn danger" disabled>停止</button>
+      </div>
+    </form>
+
+    <div class="panel history">
+      <div class="panel-title">历史任务</div>
+      <select id="history-select"><option value="">当前任务</option></select>
+      <div id="history-meta" class="history-meta"></div>
+      <div id="task-actions" class="task-actions" style="display:none">
+        <button type="button" id="resume-btn" class="task-btn">继续采集</button>
+        <button type="button" id="retry-btn" class="task-btn">重试失败</button>
+        <button type="button" id="delete-task-btn" class="task-btn danger-text">删除任务</button>
+        <a id="export-zip-link" class="task-link" href="#">导出 ZIP</a>
+        <a id="failed-txt-link" class="task-link" href="#" target="_blank" rel="noopener">失败清单</a>
+        <a id="log-link" class="task-link" href="#" target="_blank" rel="noopener">采集日志</a>
+      </div>
+    </div>
+
+    <p class="tip">演示提示：本页为纯前端模拟，刷新即重置；真实采集请克隆仓库后本地运行。请尊重目标站点版权与 robots 规则。</p>
+  </aside>
+
+  <main class="main">
+    <header class="stats-bar">
+      <div class="stat">
+        <span class="stat-label">状态</span>
+        <span id="state-badge" class="badge idle">空闲</span>
+      </div>
+      <div class="stat"><span class="stat-label">已访问页面</span><span id="stat-pages">0</span></div>
+      <div class="stat"><span class="stat-label">队列页面</span><span id="stat-queued">0</span></div>
+      <div class="stat"><span class="stat-label">图片找到</span><span id="stat-found">0</span></div>
+      <div class="stat"><span class="stat-label">已保存</span><span id="stat-saved">0</span></div>
+      <div class="stat"><span class="stat-label">已过滤/跳过</span><span id="stat-skipped">0</span></div>
+      <div class="stat"><span class="stat-label">失败</span><span id="stat-failed">0</span></div>
+      <div class="stat"><span class="stat-label">已下载大小</span><span id="stat-bytes">0 B</span></div>
+      <div class="stat"><span class="stat-label">耗时</span><span id="stat-time">—</span></div>
+      <div class="stat"><span class="stat-label">限制</span><span id="stat-limit">—</span></div>
+    </header>
+
+    <section class="gallery-wrap">
+      <div class="gallery-head">
+        <h2>采集结果</h2>
+        <span id="gallery-count" class="muted"></span>
+        <div class="gallery-actions">
+          <label class="select-all"><input type="checkbox" id="select-all-page"> 全选本页</label>
+          <button type="button" id="delete-selected" class="danger" disabled>删除选中 (0)</button>
+          <button type="button" id="clear-all" class="danger" title="删除全部采集任务及其图片文件">清空全部</button>
+        </div>
+      </div>
+      <div id="gallery" class="gallery"></div>
+      <div id="pager" class="pager"></div>
+      <div id="empty" class="empty">尚未采集图片。在左侧输入网址后开始。</div>
+    </section>
+
+    <section class="failed-panel">
+      <details>
+        <summary>失败记录（<span id="failed-count">0</span>）</summary>
+        <div id="failed-list" class="failed-list"></div>
+      </details>
+    </section>
+  </main>
+
+  <script>
+(function () {
+  'use strict';
+
+  var origFetch = window.fetch.bind(window);
+  var tasks = [];
+  var currentTaskId = null;
+  var idSeq = 0;
+
+  var PALETTES = [
+    { sky: ['#ffb56b', '#ff6b8b'], sun: '#fff3b0', far: '#7b4b94', near: '#2e2149', accent: '#ffd166' },
+    { sky: ['#2a6f97', '#61a5c2'], sun: '#fff1a8', far: '#1b4965', near: '#0b2545', accent: '#caf0f8' },
+    { sky: ['#134e4a', '#5eead4'], sun: '#fef3c7', far: '#0f766e', near: '#042f2e', accent: '#99f6e4' },
+    { sky: ['#312e81', '#ec4899'], sun: '#fde68a', far: '#3730a3', near: '#111827', accent: '#f9a8d4' },
+    { sky: ['#f59e0b', '#ef4444'], sun: '#fff7cc', far: '#9a3412', near: '#431407', accent: '#fcd34d' },
+    { sky: ['#38bdf8', '#a7f3d0'], sun: '#ffffff', far: '#0ea5e9', near: '#065f46', accent: '#fef08a' }
+  ];
+  var TITLES = ['sunrise-peak', 'blue-lagoon', 'misty-pines', 'neon-night', 'golden-dunes', 'spring-meadow'];
+
+  function hashStr(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+
+  function makeSvgData(index, seed) {
+    var key = index + '|' + seed;
+    var cached = makeSvgData.cache.get(key);
+    if (cached) return cached;
+    var p = PALETTES[(index + seed) % PALETTES.length];
+    var scene = (index + Math.floor(seed / 7)) % 6;
+    var art = '';
+    var i;
+    if (scene === 0) {
+      art = '<circle cx="430" cy="150" r="74" fill="' + p.sun + '" opacity=".95"/>' +
+        '<path d="M0 430 L150 235 L265 390 L375 190 L535 430 Z" fill="' + p.far + '" opacity=".72"/>' +
+        '<path d="M0 510 L110 345 L225 475 L335 300 L460 465 L600 365 L600 600 L0 600 Z" fill="' + p.near + '" opacity=".92"/>' +
+        '<path d="M0 548 Q150 486 305 548 T600 538 L600 600 L0 600 Z" fill="#0b1020" opacity=".32"/>';
+    } else if (scene === 1) {
+      art = '<circle cx="440" cy="160" r="64" fill="' + p.sun + '" opacity=".95"/>' +
+        '<path d="M0 350 L120 300 L250 345 L390 290 L520 340 L600 310 L600 600 L0 600 Z" fill="' + p.far + '" opacity=".45"/>' +
+        '<path d="M0 400 Q150 360 300 400 T600 390 L600 600 L0 600 Z" fill="' + p.near + '" opacity=".72"/>' +
+        '<path d="M0 465 Q140 425 280 465 T600 455 L600 600 L0 600 Z" fill="#0b2545" opacity=".65"/>' +
+        '<polygon points="300,365 300,280 360,340" fill="' + p.sun + '" opacity=".9"/>' +
+        '<path d="M185 500 Q300 540 415 500" stroke="' + p.accent + '" stroke-width="6" fill="none" opacity=".55" stroke-linecap="round"/>';
+    } else if (scene === 2) {
+      for (i = 0; i < 11; i++) {
+        var tx = 20 + i * 58;
+        var th = 115 + ((index * 37 + i * 53 + seed) % 145);
+        var ty = 525 - (i % 3) * 18;
+        art += '<polygon points="' + tx + ',' + ty + ' ' + (tx - 40) + ',' + (ty + 135) + ' ' + (tx + 40) + ',' + (ty + 135) + '" fill="' + (i % 2 ? p.near : p.far) + '" opacity="' + (0.58 + (i % 3) * 0.12) + '"/>';
+      }
+      art = '<circle cx="150" cy="145" r="58" fill="' + p.sun + '" opacity=".85"/>' + art;
+    } else if (scene === 3) {
+      for (i = 0; i < 26; i++) {
+        var sx = (i * 97 + index * 31) % 580 + 10;
+        var sy = (i * 53 + seed) % 230 + 18;
+        art += '<circle cx="' + sx + '" cy="' + sy + '" r="' + (1 + (i % 2)) + '" fill="#fff" opacity=".65"/>';
+      }
+      var bx = [20, 85, 160, 245, 330, 410, 500];
+      for (i = 0; i < bx.length; i++) {
+        var bh = 150 + ((i * 73 + index * 29) % 240);
+        var bw = 58 + (i % 2) * 12;
+        art += '<rect x="' + bx[i] + '" y="' + (590 - bh) + '" width="' + bw + '" height="' + bh + '" fill="' + (i % 2 ? p.near : p.far) + '" opacity=".95"/>';
+        for (var r = 0; r < 4; r++) {
+          for (var c = 0; c < 2; c++) {
+            if ((i + r + c) % 3 !== 0) {
+              art += '<rect x="' + (bx[i] + 12 + c * 22) + '" y="' + (590 - bh + 18 + r * 28) + '" width="11" height="14" fill="' + p.accent + '" opacity=".75"/>';
+            }
+          }
+        }
+      }
+      art = '<circle cx="470" cy="120" r="50" fill="' + p.sun + '" opacity=".9"/>' + art;
+    } else if (scene === 4) {
+      art = '<circle cx="300" cy="160" r="86" fill="' + p.sun + '" opacity=".95"/>' +
+        '<path d="M0 390 Q150 310 320 390 T600 360 L600 600 L0 600 Z" fill="' + p.far + '" opacity=".8"/>' +
+        '<path d="M0 470 Q180 390 360 470 T600 450 L600 600 L0 600 Z" fill="' + p.near + '" opacity=".82"/>' +
+        '<path d="M0 550 Q160 500 330 550 T600 535 L600 600 L0 600 Z" fill="#f5c16c" opacity=".28"/>';
+    } else {
+      art = '<circle cx="455" cy="125" r="58" fill="' + p.sun + '" opacity=".95"/>' +
+        '<path d="M0 420 Q160 350 330 415 T600 390 L600 600 L0 600 Z" fill="' + p.far + '" opacity=".72"/>' +
+        '<path d="M0 505 Q170 450 360 505 T600 490 L600 600 L0 600 Z" fill="' + p.near + '" opacity=".9"/>';
+      for (i = 0; i < 9; i++) {
+        var fx = 35 + i * 66;
+        var fy = 445 + (i % 3) * 28;
+        art += '<line x1="' + fx + '" y1="' + fy + '" x2="' + fx + '" y2="' + (fy + 55) + '" stroke="' + p.accent + '" stroke-width="4" opacity=".8"/>' +
+          '<circle cx="' + fx + '" cy="' + fy + '" r="14" fill="' + (i % 2 ? '#fff' : p.sun) + '" opacity=".9"/>' +
+          '<circle cx="' + fx + '" cy="' + fy + '" r="5" fill="' + p.accent + '"/>';
+      }
+    }
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">' +
+      '<defs><linearGradient id="g' + index + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + p.sky[0] + '"/><stop offset="1" stop-color="' + p.sky[1] + '"/></linearGradient></defs>' +
+      '<rect width="600" height="600" fill="url(#g' + index + ')"/>' +
+      art +
+      '<rect width="600" height="600" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"/>' +
+      '</svg>';
+    var data = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    makeSvgData.cache.set(key, data);
+    return data;
+  }
+  makeSvgData.cache = new Map();
+
+  function fakeSha(task, index) {
+    var h = hashStr(task._seed + ':' + index);
+    var out = '';
+    for (var i = 0; i < 16; i++) {
+      h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+      out += ('00000000' + h.toString(16)).slice(-8);
+    }
+    return out.slice(0, 64);
+  }
+
+  function makeConfig(url, extra) {
+    var c = {
+      seedUrl: url,
+      depth: 2,
+      concurrency: 4,
+      delayMs: 120,
+      sameSitePages: true,
+      sameSiteImages: true,
+      respectRobots: true,
+      maxPages: 500,
+      maxImages: 2000,
+      maxDurationSec: 1800,
+      maxImageMB: 30,
+      minImageBytes: 0,
+      minWidth: 0,
+      minHeight: 0,
+      allowedFormats: [],
+      allowedImageHosts: [],
+      includePaths: [],
+      excludePaths: [],
+      userAgent: 'Mozilla/5.0 (compatible; ImgCrawlerLocal/1.1; +local-tool)',
+      referer: '',
+      hasCookie: false
+    };
+    if (extra) {
+      for (var k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) c[k] = extra[k];
+      }
+    }
+    return c;
+  }
+
+  function nextTaskId() {
+    idSeq++;
+    return 'demo-' + Date.now().toString(36) + idSeq.toString(36);
+  }
+
+  function addStaticTask(id, url, cfg, t) {
+    var seed = hashStr(url);
+    var task = {
+      id: id,
+      state: 'done',
+      config: makeConfig(url, cfg),
+      _seed: seed,
+      _targetPages: t.pages,
+      _targetImages: t.images,
+      _targetFailed: t.failed,
+      _targetSkipped: t.skipped,
+      _progress: 1,
+      _duration: 0,
+      _simStart: 0,
+      _startedAt: Date.now() - t.ageMs,
+      _finishedAt: Date.now() - t.ageMs + t.runMs,
+      _error: null,
+      _limitReached: null,
+      _retryOf: null,
+      _deleted: new Set()
+    };
+    tasks.push(task);
+    return task;
+  }
+
+  addStaticTask('demo-gallery', 'https://demo.sceau.de/gallery', {}, {
+    pages: 14, images: 24, failed: 2, skipped: 7, ageMs: 196000, runMs: 165000
+  });
+  addStaticTask('demo-journal', 'https://demo.sceau.de/journal', {}, {
+    pages: 6, images: 10, failed: 1, skipped: 3, ageMs: 860000, runMs: 57000
+  });
+  currentTaskId = 'demo-gallery';
+
+  function syncTask(task) {
+    if (task.state !== 'running') return;
+    var elapsed = Date.now() - task._simStart;
+    var p = Math.min(1, elapsed / task._duration);
+    task._progress = p;
+    if (p >= 1) {
+      task.state = 'done';
+      task._finishedAt = Date.now();
+    }
+  }
+
+  function makeImage(task, index) {
+    var theme = (index + task._seed) % TITLES.length;
+    var baseHost = 'https://demo.sceau.de';
+    var bytes = 420000 + ((index * 7919 + task._seed * 13) % 460000);
+    var name = TITLES[theme] + '-' + String(index + 1).padStart(2, '0');
+    return {
+      localFile: 'demo-' + task.id.slice(-4) + '-' + String(index + 1).padStart(2, '0') + '.svg',
+      sourceUrl: baseHost + '/photos/' + name + '.jpg',
+      finalUrl: baseHost + '/photos/' + name + '.jpg',
+      pageUrl: task.config.seedUrl + (task.config.seedUrl.indexOf('?') === -1 ? '?page=' : '&page=') + (Math.floor(index / 6) + 1),
+      bytes: bytes,
+      width: 1600,
+      height: 1067,
+      format: 'jpg',
+      sha256: fakeSha(task, index),
+      url: makeSvgData(index, task._seed)
+    };
+  }
+
+  function buildTask(task) {
+    syncTask(task);
+    var p = task._progress;
+    var targetImages = task._targetImages;
+    var targetPages = task._targetPages;
+    var savedBase = Math.min(targetImages, Math.floor(p * targetImages));
+    if (task.state === 'done') savedBase = targetImages;
+    var pagesVisited = Math.min(targetPages, Math.floor(p * targetPages));
+    if (task.state === 'done') pagesVisited = targetPages;
+    var failedCount = Math.min(task._targetFailed, Math.floor(p * task._targetFailed));
+    if (task.state === 'done') failedCount = task._targetFailed;
+    var skipped = Math.min(task._targetSkipped, Math.floor(p * task._targetSkipped));
+    if (task.state === 'done') skipped = task._targetSkipped;
+
+    var images = [];
+    for (var i = 0; i < savedBase; i++) {
+      if (!task._deleted.has(i)) images.push(makeImage(task, i));
+    }
+    var failed = [];
+    for (var f = 0; f < failedCount; f++) {
+      failed.push({
+        type: f % 3 === 0 ? 'page' : 'image',
+        url: 'https://demo.sceau.de/' + (f % 3 === 0 ? 'archive/page-' + (f + 3) : 'photos/missing-' + (f + 1) + '.jpg'),
+        pageUrl: task.config.seedUrl,
+        reason: f % 3 === 0 ? 'HTTP 404' : (f % 2 === 0 ? '返回内容不是图片' : '内容重复（SHA-256 相同）')
+      });
+    }
+    var bytesSaved = 0;
+    for (var j = 0; j < images.length; j++) bytesSaved += images[j].bytes;
+    var foundBase = task.state === 'done' ? targetImages : Math.min(targetImages, Math.ceil(p * targetImages) + 1);
+    var pagesQueued = task.state === 'running'
+      ? Math.max(0, targetPages - pagesVisited - 1)
+      : (task.state === 'stopped' ? Math.max(0, targetPages - pagesVisited) : 0);
+
+    var view = {
+      id: task.id,
+      state: task.state,
+      config: task.config,
+      stats: {
+        pagesVisited: pagesVisited,
+        pagesQueued: pagesQueued,
+        imagesFound: Math.max(images.length, foundBase),
+        imagesSaved: images.length,
+        imagesSkipped: skipped,
+        imagesFailed: failedCount,
+        bytesSaved: bytesSaved
+      },
+      imageCount: images.length,
+      failedCount: failed.length,
+      startedAt: task._startedAt,
+      finishedAt: task._finishedAt,
+      error: task._error,
+      limitReached: task._limitReached,
+      canResume: task.state === 'stopped' && (pagesVisited < targetPages || savedBase < targetImages),
+      retryOf: task._retryOf
+    };
+    return { view: view, images: images, failed: failed };
+  }
+
+  function summaryOf(task) {
+    var built = buildTask(task).view;
+    return {
+      id: built.id,
+      state: built.state,
+      stats: built.stats,
+      config: built.config,
+      startedAt: built.startedAt,
+      finishedAt: built.finishedAt,
+      error: built.error,
+      limitReached: built.limitReached,
+      imageCount: built.imageCount,
+      failedCount: built.failedCount,
+      canResume: built.canResume,
+      retryOf: built.retryOf
+    };
+  }
+
+  function idleView() {
+    return {
+      id: null,
+      state: 'idle',
+      config: null,
+      stats: { pagesVisited: 0, pagesQueued: 0, imagesFound: 0, imagesSaved: 0, imagesFailed: 0, imagesSkipped: 0, bytesSaved: 0 },
+      imageCount: 0,
+      failedCount: 0,
+      startedAt: null,
+      finishedAt: null,
+      error: null,
+      limitReached: null,
+      canResume: false
+    };
+  }
+
+  function getTask(id) {
+    for (var i = 0; i < tasks.length; i++) if (tasks[i].id === id) return tasks[i];
+    return null;
+  }
+
+  function currentTask() { return currentTaskId ? getTask(currentTaskId) : null; }
+
+  function jsonResponse(obj, status) {
+    return new Response(JSON.stringify(obj), {
+      status: status || 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+    });
+  }
+
+  function textResponse(text, status) {
+    return new Response(String(text), {
+      status: status || 200,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+    });
+  }
+
+  function parseBody(init) {
+    try { return JSON.parse((init && init.body) || '{}'); } catch (e) { return {}; }
+  }
+
+  function makeLog(task) {
+    var built = buildTask(task);
+    var v = built.view;
+    var lines = [];
+    var t0 = v.startedAt || Date.now();
+    function stamp(offsetSec) { return new Date(t0 + offsetSec * 1000).toISOString(); }
+    lines.push(stamp(0) + ' [info] 任务开始 ' + task.config.seedUrl);
+    var pages = Math.min(v.stats.pagesVisited, 8);
+    for (var i = 0; i < pages; i++) {
+      lines.push(stamp(i + 1) + ' [info] 页面 200 ' + (110 + i * 17) + 'ms ' + (18400 + i * 730) + 'B ' + task.config.seedUrl + (i ? '?page=' + (i + 1) : ''));
+    }
+    var imgs = Math.min(v.stats.imagesSaved, 10);
+    for (var j = 0; j < imgs; j++) {
+      lines.push(stamp(2 + j) + ' [info] 图片保存 ' + (95 + j * 13) + 'ms ' + built.images[j].bytes + 'B 1600x1067 jpg ' + built.images[j].sourceUrl);
+    }
+    if (built.failed.length) {
+      lines.push(stamp(3) + ' [error] ' + built.failed[0].type + '失败 ' + built.failed[0].url + ': ' + built.failed[0].reason);
+    }
+    if (v.state === 'done') lines.push(stamp(40) + ' [info] 任务结束 state=done pages=' + v.stats.pagesVisited + ' images=' + v.stats.imagesSaved + ' failed=' + v.stats.imagesFailed);
+    if (v.state === 'stopped') lines.push(stamp(40) + ' [info] 收到停止请求，正在取消进行中的请求');
+    return lines.join('\n') + '\n';
+  }
+
+  async function mockFetch(input, init) {
+    var raw = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+    var url = new URL(raw, location.origin);
+    var path = url.pathname.replace(/\/+/g, '/');
+    var method = String((init && init.method) || 'GET').toUpperCase();
+
+    if (path === '/api/health' && method === 'GET') return jsonResponse({ ok: true });
+
+    if (path === '/api/status' && method === 'GET') {
+      var cur = currentTask();
+      return jsonResponse(cur ? buildTask(cur).view : idleView());
+    }
+
+    if (path === '/api/tasks' && method === 'GET') {
+      return jsonResponse({ tasks: tasks.map(summaryOf).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); }) });
+    }
+
+    if (path === '/api/images' && method === 'GET') {
+      var id = url.searchParams.get('taskId') || (currentTask() && currentTask().id);
+      var task = getTask(id || '');
+      if (!task) return jsonResponse({ error: '任务不存在' }, 404);
+      var built = buildTask(task);
+      var pageSize = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('pageSize') || 24)) || 24));
+      var total = built.images.length;
+      var totalPages = Math.max(1, Math.ceil(total / pageSize));
+      var page = Math.min(totalPages, Math.max(1, Math.floor(Number(url.searchParams.get('page') || 1)) || 1));
+      var start = (page - 1) * pageSize;
+      return jsonResponse({ taskId: task.id, items: built.images.slice(start, start + pageSize), page: page, pageSize: pageSize, total: total, totalPages: totalPages });
+    }
+
+    if (path === '/api/failed' && method === 'GET') {
+      var fid = url.searchParams.get('taskId') || (currentTask() && currentTask().id);
+      var ftask = getTask(fid || '');
+      if (!ftask) return jsonResponse({ error: '任务不存在' }, 404);
+      var fbuilt = buildTask(ftask);
+      return jsonResponse({ taskId: ftask.id, total: fbuilt.failed.length, failed: fbuilt.failed });
+    }
+
+    if (path === '/api/start' && method === 'POST') {
+      var curTask = currentTask();
+      if (curTask && curTask.state === 'running') return jsonResponse({ error: '当前已有采集任务正在运行' }, 409);
+      var body = parseBody(init);
+      var target = String(body.url || '').trim();
+      var parsed;
+      try { parsed = new URL(target); } catch (e) { return jsonResponse({ error: 'URL 格式无效' }, 400); }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return jsonResponse({ error: '仅支持 http/https URL' }, 400);
+      var seed = hashStr(target + Date.now());
+      var maxPages = Math.max(1, Math.min(20000, Math.floor(Number(body.maxPages) || 500)));
+      var maxImages = Math.max(1, Math.min(50000, Math.floor(Number(body.maxImages) || 2000)));
+      var cfg = makeConfig(target, {
+        depth: Math.max(0, Math.min(5, Math.floor(Number(body.depth) || 0))),
+        concurrency: Math.max(1, Math.min(10, Math.floor(Number(body.concurrency) || 4))),
+        delayMs: Math.max(0, Math.min(5000, Math.floor(Number(body.delayMs) || 0))),
+        sameSitePages: body.sameSitePages !== false,
+        sameSiteImages: body.sameSiteImages !== false,
+        respectRobots: body.respectRobots !== false,
+        maxPages: maxPages,
+        maxImages: maxImages,
+        maxDurationSec: Math.max(5, Math.min(86400, Math.floor(Number(body.maxDurationSec) || 1800))),
+        maxImageMB: Number(body.maxImageMB) || 30,
+        minWidth: Math.max(0, Math.floor(Number(body.minWidth) || 0)),
+        minHeight: Math.max(0, Math.floor(Number(body.minHeight) || 0)),
+        minImageBytes: Math.max(0, Math.floor(Number(body.minImageBytes) || 0)),
+        userAgent: String(body.userAgent || '').trim() || 'Mozilla/5.0 (compatible; ImgCrawlerLocal/1.1; +local-tool)',
+        referer: String(body.referer || '').trim(),
+        hasCookie: Boolean(body.cookie)
+      });
+      var task = {
+        id: nextTaskId(),
+        state: 'running',
+        config: cfg,
+        _seed: seed,
+        _targetPages: Math.max(1, Math.min(maxPages, 8 + seed % 7)),
+        _targetImages: Math.max(1, Math.min(maxImages, 16 + (seed >>> 3) % 13)),
+        _targetFailed: 1 + seed % 2,
+        _targetSkipped: 3 + (seed >>> 5) % 6,
+        _progress: 0,
+        _duration: 9000 + seed % 4000,
+        _simStart: Date.now(),
+        _startedAt: Date.now(),
+        _finishedAt: null,
+        _error: null,
+        _limitReached: null,
+        _retryOf: null,
+        _deleted: new Set()
+      };
+      tasks.push(task);
+      currentTaskId = task.id;
+      return jsonResponse(Object.assign({ ok: true }, buildTask(task).view));
+    }
+
+    if (path === '/api/stop' && method === 'POST') {
+      var stopTask = currentTask();
+      if (stopTask && stopTask.state === 'running') {
+        syncTask(stopTask);
+        stopTask.state = 'stopped';
+        stopTask._finishedAt = Date.now();
+      }
+      return jsonResponse(Object.assign({ ok: true }, stopTask ? buildTask(stopTask).view : idleView()));
+    }
+
+    if (path === '/api/images/delete' && method === 'POST') {
+      var delBody = parseBody(init);
+      var delId = delBody.taskId || (currentTask() && currentTask().id);
+      var delTask = getTask(delId || '');
+      if (!delTask) return jsonResponse({ error: '任务不存在' }, 404);
+      if (delTask.state === 'running') return jsonResponse({ error: '任务运行中，请先停止再删除图片' }, 409);
+      var files = Array.isArray(delBody.files) ? delBody.files : [];
+      var delBuilt = buildTask(delTask);
+      var removed = 0;
+      for (var fi = 0; fi < files.length; fi++) {
+        for (var ii = 0; ii < delBuilt.images.length; ii++) {
+          if (delBuilt.images[ii].localFile === files[fi]) {
+            var idx = Number(String(delBuilt.images[ii].localFile).match(/-(\d+)\.svg$/)[1]) - 1;
+            if (!delTask._deleted.has(idx)) { delTask._deleted.add(idx); removed++; }
+          }
+        }
+      }
+      return jsonResponse({ ok: true, removed: removed });
+    }
+
+    if (path === '/api/clear-all' && method === 'POST') {
+      var clearBody = parseBody(init);
+      if (clearBody.confirm !== 'CLEAR_ALL') return jsonResponse({ error: '需要确认参数 CLEAR_ALL' }, 400);
+      var clearCur = currentTask();
+      if (clearCur && clearCur.state === 'running') return jsonResponse({ error: '当前有任务运行中，请先停止' }, 409);
+      tasks.length = 0;
+      currentTaskId = null;
+      return jsonResponse({ ok: true });
+    }
+
+    var m = path.match(/^\/api\/task\/([A-Za-z0-9-]{4,60})(?:\/(export\.zip|failed\.txt|log|resume|retry-failed))?$/);
+    if (m) {
+      var tid = m[1];
+      var action = m[2] || '';
+      var t = getTask(tid);
+      if (!t) return jsonResponse({ error: '任务不存在' }, 404);
+
+      if (!action && method === 'GET') return jsonResponse(buildTask(t).view);
+      if (!action && method === 'DELETE') {
+        if (t.state === 'running') return jsonResponse({ error: '任务运行中，请先停止再删除' }, 409);
+        tasks = tasks.filter(function (x) { return x.id !== tid; });
+        if (currentTaskId === tid) currentTaskId = tasks.length ? tasks[0].id : null;
+        return jsonResponse({ ok: true });
+      }
+      if (action === 'log' && method === 'GET') return textResponse(makeLog(t));
+      if (action === 'failed.txt' && method === 'GET') {
+        var fb = buildTask(t).failed;
+        var lines = fb.map(function (x) { return '[' + x.type + '] ' + x.url + ' (' + x.pageUrl + ')\t' + x.reason; });
+        return textResponse(lines.join('\n') + (lines.length ? '\n' : ''));
+      }
+      if (action === 'export.zip' && method === 'GET') {
+        return jsonResponse({ error: '演示模式不生成真实 ZIP，请在本地运行后导出。' }, 501);
+      }
+      if (action === 'resume' && method === 'POST') {
+        if (t.state !== 'stopped') return jsonResponse({ error: '当前任务不可继续' }, 400);
+        t.state = 'running';
+        t._simStart = Date.now() - t._progress * t._duration;
+        t._finishedAt = null;
+        currentTaskId = t.id;
+        return jsonResponse(Object.assign({ ok: true }, buildTask(t).view));
+      }
+      if (action === 'retry-failed' && method === 'POST') {
+        var srcCur = currentTask();
+        if (srcCur && srcCur.state === 'running') return jsonResponse({ error: '当前已有采集任务正在运行' }, 409);
+        var srcBuilt = buildTask(t);
+        if (!srcBuilt.failed.length) return jsonResponse({ error: '没有失败项可重试' }, 400);
+        var newId = nextTaskId();
+        var newSeed = hashStr(t.id + ':retry:' + Date.now());
+        var newTask = {
+          id: newId,
+          state: 'running',
+          config: makeConfig(t.config.seedUrl, t.config),
+          _seed: newSeed,
+          _targetPages: 0,
+          _targetImages: srcBuilt.failed.length,
+          _targetFailed: 0,
+          _targetSkipped: 0,
+          _progress: 0,
+          _duration: 4200,
+          _simStart: Date.now(),
+          _startedAt: Date.now(),
+          _finishedAt: null,
+          _error: null,
+          _limitReached: null,
+          _retryOf: t.id,
+          _deleted: new Set()
+        };
+        tasks.push(newTask);
+        currentTaskId = newId;
+        return jsonResponse(Object.assign({ ok: true, taskId: newId }, buildTask(newTask).view));
+      }
+    }
+
+    return jsonResponse({ error: 'API 不存在' }, 404);
+  }
+
+  window.fetch = function (input, init) {
+    var raw = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+    try {
+      var u = new URL(raw, location.origin);
+      if (u.origin === location.origin && u.pathname.indexOf('/api/') === 0) {
+        return mockFetch(input, init);
+      }
+    } catch (e) {}
+    return origFetch(input, init);
+  };
+
+  document.addEventListener('click', async function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+    if (!a) return;
+    if (a.id === 'export-zip-link') {
+      ev.preventDefault();
+      showToast('演示模式不生成真实 ZIP；克隆仓库本地运行后可导出。');
+      return;
+    }
+    if (a.id === 'log-link' || a.id === 'failed-txt-link') {
+      ev.preventDefault();
+      try {
+        var res = await mockFetch(a.getAttribute('href'));
+        var text = await res.text();
+        var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        var blobUrl = URL.createObjectURL(blob);
+        var dl = document.createElement('a');
+        dl.href = blobUrl;
+        dl.download = (a.id === 'log-link' ? 'crawl.log' : 'failed.txt');
+        document.body.appendChild(dl);
+        dl.click();
+        dl.remove();
+        setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 1500);
+      } catch (e) {
+        showToast('读取失败：' + e.message);
+      }
+    }
+  });
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = document.getElementById('demo-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'demo-toast';
+      el.className = 'demo-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+  }
+
+  var aboutBtn = document.querySelector('[data-demo-about]');
+  var aboutBox = document.querySelector('.demo-about');
+  if (aboutBtn && aboutBox) {
+    aboutBtn.addEventListener('click', function () {
+      aboutBox.open = true;
+      aboutBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+})();
+
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const API_PREFIX = (typeof window !== 'undefined' && window.__IMG_API_PREFIX) ? window.__IMG_API_PREFIX : '';
+const api = (u) => API_PREFIX + u;
+const PAGE_SIZE = 24;
+
+const stateText = { idle: '空闲', running: '采集中', done: '已完成', stopped: '已停止', error: '出错' };
+const limitText = { maxPages: '页面上限', maxImages: '图片上限', maxDuration: '运行时长上限' };
+
+let globalStatus = null;
+let viewingHistory = '';
+let detailData = null;
+let galleryPage = 1;
+let pageImages = [];
+let pageInfo = { page: 1, totalPages: 1, total: 0 };
+let selected = new Set();
+let lastGalleryKey = '';
+let lastImagesKey = '';
+let lastFailedCount = -1;
+let lastGlobalKey = '';
+let pollBusy = false;
+let pollTick = 0;
+
+function getToken() {
+  try { return localStorage.getItem('imgCrawlerToken') || ''; } catch { return ''; }
+}
+
+async function apiFetch(url, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  const token = getToken();
+  if (token) headers['X-API-Token'] = token;
+  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  return fetch(api(url), { ...opts, headers });
+}
+
+async function apiJson(url, opts = {}) {
+  const res = await apiFetch(url, opts);
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function fmtBytes(n) {
+  if (!n) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+
+function fmtTime(ms) {
+  if (ms == null) return '—';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + ' 秒';
+  const m = Math.floor(s / 60);
+  return m + ' 分 ' + (s % 60) + ' 秒';
+}
+
+function activeTaskId() {
+  return viewingHistory || (globalStatus && globalStatus.id) || '';
+}
+
+function activeDetail() {
+  return viewingHistory ? detailData : globalStatus;
+}
+
+function renderStats(data) {
+  const d = data || { state: 'idle', stats: {} };
+  const badge = $('state-badge');
+  badge.textContent = stateText[d.state] || d.state || '空闲';
+  badge.className = 'badge ' + (d.state || 'idle');
+
+  const stats = d.stats || {};
+  $('stat-pages').textContent = stats.pagesVisited || 0;
+  $('stat-queued').textContent = stats.pagesQueued || 0;
+  $('stat-found').textContent = stats.imagesFound || 0;
+  $('stat-saved').textContent = stats.imagesSaved || 0;
+  $('stat-skipped').textContent = stats.imagesSkipped || 0;
+  $('stat-failed').textContent = stats.imagesFailed || 0;
+  $('stat-bytes').textContent = fmtBytes(stats.bytesSaved || 0);
+  $('stat-limit').textContent = d.limitReached ? (limitText[d.limitReached] || d.limitReached) : '—';
+
+  const end = d.finishedAt || (d.state === 'running' ? Date.now() : d.finishedAt);
+  $('stat-time').textContent = d.startedAt ? fmtTime((end || Date.now()) - d.startedAt) : '—';
+}
+
+function renderHistoryMeta(data) {
+  const el = $('history-meta');
+  if (!data || !data.id) {
+    el.textContent = '';
+    return;
+  }
+  const c = data.config || {};
+  let text = `目标：${c.seedUrl || ''}\n深度：${c.depth ?? '—'}　并发：${c.concurrency ?? '—'}\n状态：${stateText[data.state] || data.state}`;
+  if (data.limitReached) text += `　限制：${limitText[data.limitReached] || data.limitReached}`;
+  if (data.error) text += `\n错误：${data.error}`;
+  if (c.hasCookie) text += '\nCookie：仅本次内存使用（不落盘）';
+  el.textContent = text;
+}
+
+function updateGlobalButtons() {
+  const running = Boolean(globalStatus && globalStatus.state === 'running');
+  $('start-btn').disabled = running;
+  $('stop-btn').disabled = !running;
+}
+
+function updateTaskActions() {
+  const box = $('task-actions');
+  const id = activeTaskId();
+  const d = activeDetail();
+  if (!id || !d) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'flex';
+  const globalRunning = Boolean(globalStatus && globalStatus.state === 'running');
+  const isThisRunning = globalRunning && globalStatus.id === id;
+
+  const resumeBtn = $('resume-btn');
+  resumeBtn.style.display = d.canResume ? '' : 'none';
+  resumeBtn.disabled = globalRunning;
+
+  const retryBtn = $('retry-btn');
+  retryBtn.style.display = (Number(d.failedCount || 0) > 0) ? '' : 'none';
+  retryBtn.disabled = globalRunning;
+
+  const deleteBtn = $('delete-task-btn');
+  deleteBtn.disabled = isThisRunning;
+
+  $('export-zip-link').href = api(`/api/task/${id}/export.zip`);
+  $('log-link').href = api(`/api/task/${id}/log`);
+  const failedLink = $('failed-txt-link');
+  failedLink.href = api(`/api/task/${id}/failed.txt`);
+  failedLink.style.display = (Number(d.failedCount || 0) > 0) ? '' : 'none';
+}
+
+function renderGallery() {
+  const gallery = $('gallery');
+  const taskId = activeTaskId();
+  const key = `${taskId}|${galleryPage}|${pageImages.map((im) => im.localFile || '').join('|')}`;
+  if (key === lastGalleryKey) {
+    updateBatchBar();
+    return;
+  }
+  lastGalleryKey = key;
+  gallery.innerHTML = '';
+  pageImages.forEach((im) => {
+    const card = document.createElement('div');
+    card.className = 'card' + (selected.has(im.localFile) ? ' selected' : '');
+    const img = document.createElement('img');
+    img.src = api(im.url);
+    img.loading = 'eager';
+    img.alt = im.sourceUrl || '';
+    img.onerror = () => { card.style.background = '#fdecec'; };
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.textContent = im.pageUrl || im.sourceUrl || '';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'card-select';
+    cb.checked = selected.has(im.localFile);
+    cb.title = '选择这张图片';
+    cb.addEventListener('click', (e) => e.stopPropagation());
+    cb.addEventListener('change', () => {
+      if (cb.checked) selected.add(im.localFile); else selected.delete(im.localFile);
+      card.classList.toggle('selected', cb.checked);
+      updateBatchBar();
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'card-delete';
+    del.textContent = '×';
+    del.title = '删除这张图片';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteImages([im.localFile], true);
+    });
+    card.appendChild(img);
+    card.appendChild(ov);
+    card.appendChild(cb);
+    card.appendChild(del);
+    card.title = im.sourceUrl || '';
+    card.addEventListener('click', () => { if (im.sourceUrl) window.open(im.sourceUrl, '_blank'); });
+    gallery.appendChild(card);
+  });
+  updateBatchBar();
+}
+
+function updateBatchBar() {
+  const btn = $('delete-selected');
+  if (btn) {
+    btn.disabled = selected.size === 0;
+    btn.textContent = `删除选中 (${selected.size})`;
+  }
+  const all = $('select-all-page');
+  if (!all) return;
+  const onPage = pageImages.filter((im) => selected.has(im.localFile)).length;
+  all.disabled = pageImages.length === 0;
+  all.checked = pageImages.length > 0 && onPage === pageImages.length;
+  all.indeterminate = onPage > 0 && onPage < pageImages.length;
+}
+
+function renderPager() {
+  const pager = $('pager');
+  pager.innerHTML = '';
+  if (!pageInfo.total) return;
+  const totalPages = Math.max(1, pageInfo.totalPages || 1);
+
+  const addButton = (label, page, active, disabled) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.disabled = !!disabled;
+    if (active) btn.className = 'active';
+    if (!disabled && !active) {
+      btn.addEventListener('click', () => gotoPage(page));
+    }
+    pager.appendChild(btn);
+  };
+
+  addButton('上一页', galleryPage - 1, false, galleryPage <= 1);
+
+  let dots = false;
+  for (let i = 1; i <= totalPages; i++) {
+    const show = totalPages <= 9 || i === 1 || i === totalPages || Math.abs(i - galleryPage) <= 2;
+    if (!show) {
+      if (!dots) {
+        const span = document.createElement('span');
+        span.className = 'pager-info';
+        span.textContent = '…';
+        pager.appendChild(span);
+        dots = true;
+      }
+      continue;
+    }
+    addButton(String(i), i, i === galleryPage, false);
+    dots = false;
+  }
+
+  addButton('下一页', galleryPage + 1, false, galleryPage >= totalPages);
+
+  const hint = document.createElement('span');
+  hint.className = 'pager-info';
+  hint.textContent = `第 ${galleryPage} / ${totalPages} 页，每页 ${PAGE_SIZE} 张，共 ${pageInfo.total} 张`;
+  pager.appendChild(hint);
+}
+
+async function gotoPage(page) {
+  galleryPage = Math.max(1, page);
+  selected.clear();
+  lastGalleryKey = '';
+  await loadImages();
+}
+
+async function loadImages() {
+  const id = activeTaskId();
+  if (!id) {
+    pageImages = [];
+    pageInfo = { page: 1, totalPages: 1, total: 0 };
+    selected.clear();
+    $('gallery-count').textContent = '';
+    $('empty').style.display = 'block';
+    $('empty').textContent = '尚未采集图片。在左侧输入网址后开始。';
+    renderGallery();
+    renderPager();
+    updateBatchBar();
+    return;
+  }
+  try {
+    const data = await apiJson(`/api/images?taskId=${encodeURIComponent(id)}&page=${galleryPage}&pageSize=${PAGE_SIZE}`);
+    pageImages = data.items || [];
+    pageInfo = { page: data.page || 1, totalPages: data.totalPages || 1, total: data.total || 0 };
+    galleryPage = pageInfo.page;
+    const pageNames = new Set(pageImages.map((im) => im.localFile));
+    selected = new Set([...selected].filter((f) => pageNames.has(f)));
+    lastGalleryKey = '';
+    $('gallery-count').textContent = pageInfo.total ? `共 ${pageInfo.total} 张` : '';
+    $('empty').style.display = pageInfo.total ? 'none' : 'block';
+    $('empty').textContent = pageInfo.total ? '' : '该任务暂无图片。';
+    renderGallery();
+    renderPager();
+    updateBatchBar();
+  } catch (e) {
+    console.error(e);
+    $('empty').style.display = 'block';
+    $('empty').textContent = '加载图片失败：' + e.message;
+  }
+}
+
+async function loadFailed() {
+  const id = activeTaskId();
+  const fl = $('failed-list');
+  if (!id) {
+    $('failed-count').textContent = '0';
+    fl.innerHTML = '';
+    return;
+  }
+  try {
+    const data = await apiJson(`/api/failed?taskId=${encodeURIComponent(id)}`);
+    const failed = data.failed || [];
+    $('failed-count').textContent = data.total != null ? data.total : failed.length;
+    fl.innerHTML = '';
+    failed.slice(0, 200).forEach((f) => {
+      const d = document.createElement('div');
+      d.className = 'failed-item';
+      d.textContent = `[${f.type || 'unknown'}] ${f.url}${f.pageUrl ? ` （来源：${f.pageUrl}）` : ''} — ${f.reason || ''}`;
+      fl.appendChild(d);
+    });
+    if (failed.length > 200) {
+      const more = document.createElement('div');
+      more.className = 'failed-item';
+      more.textContent = `仅展示前 200 条，完整清单请点击左侧「失败清单」下载。`;
+      fl.appendChild(more);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function syncContent(detail) {
+  const id = activeTaskId();
+  if (!id) {
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    await loadImages();
+    await loadFailed();
+    return;
+  }
+  const key = `${id}|${galleryPage}|${detail ? (detail.imageCount ?? 0) : 0}|${detail && detail.stats ? (detail.stats.imagesSaved ?? 0) : 0}|${detail ? detail.state : ''}`;
+  if (key !== lastImagesKey) {
+    lastImagesKey = key;
+    await loadImages();
+  }
+  const fc = detail ? Number(detail.failedCount || 0) : 0;
+  if (fc !== lastFailedCount) {
+    lastFailedCount = fc;
+    await loadFailed();
+  }
+}
+
+async function refreshHistoryOptions() {
+  try {
+    const { tasks } = await apiJson('/api/tasks');
+    const sel = $('history-select');
+    sel.innerHTML = '<option value="">当前任务</option>';
+    tasks.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      let host = t.id;
+      try { host = new URL(t.config && t.config.seedUrl).host; } catch {}
+      const state = stateText[t.state] || t.state;
+      const saved = t.stats ? (t.stats.imagesSaved ?? 0) : 0;
+      opt.textContent = `${host} · ${state} · ${saved} 张`;
+      sel.appendChild(opt);
+    });
+    if (viewingHistory && !tasks.some((t) => t.id === viewingHistory)) viewingHistory = '';
+    sel.value = viewingHistory;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function loadHistory(id) {
+  viewingHistory = id;
+  galleryPage = 1;
+  selected.clear();
+  lastGalleryKey = '';
+  lastImagesKey = '';
+  lastFailedCount = -1;
+  detailData = null;
+  if (!id) {
+    $('history-meta').textContent = '';
+    renderStats(globalStatus);
+    renderHistoryMeta(globalStatus);
+    updateTaskActions();
+    await refreshGlobalStatus();
+    await syncContent(globalStatus);
+    return;
+  }
+  try {
+    const meta = await apiJson('/api/task/' + encodeURIComponent(id));
+    detailData = meta;
+    renderStats(meta);
+    renderHistoryMeta(meta);
+    updateTaskActions();
+    await syncContent(meta);
+  } catch (e) {
+    $('history-meta').textContent = '加载失败：' + e.message;
+  }
+}
+
+async function refreshGlobalStatus() {
+  const prev = globalStatus;
+  const data = await apiJson('/api/status');
+  globalStatus = data;
+  const key = `${data.id || ''}|${data.state || ''}`;
+  const changed = key !== lastGlobalKey;
+  lastGlobalKey = key;
+  updateGlobalButtons();
+
+  if (viewingHistory) {
+    updateTaskActions();
+    if (changed) refreshHistoryOptions();
+    return data;
+  }
+
+  if (!prev || prev.id !== data.id) {
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+  }
+  renderStats(data);
+  renderHistoryMeta(data);
+  updateTaskActions();
+  await syncContent(data);
+  if (changed) refreshHistoryOptions();
+  return data;
+}
+
+async function deleteImages(files, single) {
+  const taskId = activeTaskId();
+  if (!taskId) { alert('当前没有可删除的任务'); return; }
+  if (!files.length) return;
+  const tip = single ? '确定删除这张图片？' : `确定删除选中的 ${files.length} 张图片？`;
+  if (!confirm(tip + '删除后不可恢复。')) return;
+  try {
+    await apiJson('/api/images/delete', {
+      method: 'POST',
+      body: JSON.stringify({ taskId, files })
+    });
+    files.forEach((f) => selected.delete(f));
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    if (viewingHistory) {
+      const meta = await apiJson('/api/task/' + encodeURIComponent(taskId));
+      detailData = meta;
+      renderStats(meta);
+      renderHistoryMeta(meta);
+      updateTaskActions();
+      await syncContent(meta);
+    } else {
+      await refreshGlobalStatus();
+      lastImagesKey = '';
+      await syncContent(globalStatus);
+    }
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('删除失败：' + e.message);
+  }
+}
+
+function collectFormPayload() {
+  const num = (id) => Number($(id).value);
+  return {
+    url: $('url').value.trim(),
+    depth: num('depth'),
+    concurrency: num('concurrency'),
+    delayMs: num('delayMs'),
+    sameSitePages: $('sameSitePages').checked,
+    sameSiteImages: $('sameSiteImages').checked,
+    respectRobots: $('respectRobots').checked,
+    maxPages: num('maxPages'),
+    maxImages: num('maxImages'),
+    maxDurationSec: num('maxDurationSec'),
+    maxImageMB: num('maxImageMB'),
+    minWidth: num('minWidth'),
+    minHeight: num('minHeight'),
+    minImageBytes: Math.round(Math.max(0, num('minImageBytesKB')) * 1024),
+    allowedFormats: $('allowedFormats').value.trim(),
+    allowedImageHosts: $('allowedImageHosts').value.trim(),
+    includePaths: $('includePaths').value.trim(),
+    excludePaths: $('excludePaths').value.trim(),
+    userAgent: $('userAgent').value.trim(),
+    referer: $('referer').value.trim(),
+    cookie: $('cookie').value
+  };
+}
+
+$('crawl-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = $('start-btn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const data = await apiJson('/api/start', {
+      method: 'POST',
+      body: JSON.stringify(collectFormPayload())
+    });
+    viewingHistory = '';
+    detailData = null;
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    lastGlobalKey = '';
+    $('history-select').value = '';
+    $('history-meta').textContent = '';
+    globalStatus = data;
+    renderStats(data);
+    renderHistoryMeta(data);
+    updateGlobalButtons();
+    updateTaskActions();
+    await syncContent(data);
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('启动失败：' + e.message);
+  } finally {
+    updateGlobalButtons();
+  }
+});
+
+$('stop-btn').addEventListener('click', async () => {
+  try {
+    await apiJson('/api/stop', { method: 'POST' });
+    await refreshGlobalStatus();
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('停止失败：' + e.message);
+  }
+});
+
+$('history-select').addEventListener('change', (e) => loadHistory(e.target.value));
+
+$('select-all-page').addEventListener('change', (e) => {
+  pageImages.forEach((im) => {
+    if (e.target.checked) selected.add(im.localFile); else selected.delete(im.localFile);
+  });
+  lastGalleryKey = '';
+  renderGallery();
+  updateBatchBar();
+});
+
+$('delete-selected').addEventListener('click', () => deleteImages([...selected]));
+
+$('resume-btn').addEventListener('click', async () => {
+  const id = activeTaskId();
+  if (!id) return;
+  try {
+    const data = await apiJson(`/api/task/${encodeURIComponent(id)}/resume`, { method: 'POST' });
+    viewingHistory = '';
+    detailData = null;
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    lastGlobalKey = '';
+    $('history-select').value = '';
+    globalStatus = data;
+    renderStats(data);
+    renderHistoryMeta(data);
+    updateGlobalButtons();
+    updateTaskActions();
+    await syncContent(data);
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('继续采集失败：' + e.message);
+  }
+});
+
+$('retry-btn').addEventListener('click', async () => {
+  const id = activeTaskId();
+  if (!id) return;
+  if (!confirm('将创建一个新任务，仅重试当前任务中的失败项。继续？')) return;
+  try {
+    const data = await apiJson(`/api/task/${encodeURIComponent(id)}/retry-failed`, { method: 'POST' });
+    viewingHistory = '';
+    detailData = null;
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    lastGlobalKey = '';
+    $('history-select').value = '';
+    globalStatus = data;
+    renderStats(data);
+    renderHistoryMeta(data);
+    updateGlobalButtons();
+    updateTaskActions();
+    await syncContent(data);
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('重试失败：' + e.message);
+  }
+});
+
+$('delete-task-btn').addEventListener('click', async () => {
+  const id = activeTaskId();
+  if (!id) return;
+  if (!confirm('确定删除该历史任务及其全部图片、日志和进度文件？删除后不可恢复。')) return;
+  try {
+    await apiJson(`/api/task/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (viewingHistory === id) viewingHistory = '';
+    detailData = null;
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    lastGlobalKey = '';
+    $('history-select').value = viewingHistory;
+    await refreshGlobalStatus();
+    if (viewingHistory) await loadHistory(viewingHistory);
+    else await syncContent(globalStatus);
+    refreshHistoryOptions();
+  } catch (e) {
+    alert('删除任务失败：' + e.message);
+  }
+});
+
+$('clear-all').addEventListener('click', async () => {
+  const btn = $('clear-all');
+  if (btn.disabled) return;
+  if (!confirm('将删除全部采集任务及其图片文件，删除后不可恢复。确定继续？')) return;
+  const typed = prompt('请输入「清空」两个字确认执行：');
+  if (typed === null) return;
+  if (typed.trim() !== '清空') {
+    alert('输入不匹配，已取消');
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = '清空中…';
+  try {
+    await apiJson('/api/clear-all', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: 'CLEAR_ALL' })
+    });
+    viewingHistory = '';
+    detailData = null;
+    galleryPage = 1;
+    selected.clear();
+    lastGalleryKey = '';
+    lastImagesKey = '';
+    lastFailedCount = -1;
+    lastGlobalKey = '';
+    pageImages = [];
+    pageInfo = { page: 1, totalPages: 1, total: 0 };
+    $('history-select').value = '';
+    $('history-meta').textContent = '';
+    await refreshGlobalStatus();
+    await refreshHistoryOptions();
+    await syncContent(globalStatus);
+    alert('已清空全部采集任务及图片');
+  } catch (e) {
+    alert('清空失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '清空全部';
+  }
+});
+
+async function poll() {
+  if (pollBusy) return;
+  pollBusy = true;
+  try {
+    await refreshGlobalStatus();
+    if (!viewingHistory) {
+      pollTick++;
+      if (pollTick % 5 === 0) refreshHistoryOptions();
+    }
+  } catch (e) {
+    console.error(e);
+  } finally {
+    pollBusy = false;
+  }
+}
+
+(async function init() {
+  try {
+    await refreshGlobalStatus();
+  } catch (e) {
+    console.error(e);
+  }
+  try {
+    await refreshHistoryOptions();
+  } catch (e) {
+    console.error(e);
+  }
+  setInterval(poll, 1000);
+})();
+
+</script>
+</body>
+</html>
