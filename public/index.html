@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>图片采集系统</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">🖼️</div>
+      <div>
+        <h1>图片采集系统</h1>
+        <p class="sub">服务器站点图片批量采集 · 优化版</p>
+      </div>
+    </div>
+
+    <form id="crawl-form" class="panel">
+      <label class="field">
+        <span>目标网址</span>
+        <input type="text" id="url" placeholder="https://example.com" autocomplete="off" />
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span>采集深度</span>
+          <input type="number" id="depth" min="0" max="5" value="1" />
+        </label>
+        <label class="field">
+          <span>采集速度（并发）</span>
+          <input type="number" id="concurrency" min="1" max="10" value="3" />
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field">
+          <span>请求间隔（毫秒）</span>
+          <input type="number" id="delayMs" min="0" max="5000" step="100" value="120" />
+        </label>
+        <label class="field checkbox">
+          <span>页面仅同域</span>
+          <input type="checkbox" id="sameSitePages" checked />
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field checkbox">
+          <span>图片仅同域</span>
+          <input type="checkbox" id="sameSiteImages" checked />
+        </label>
+        <label class="field checkbox">
+          <span>遵守 robots.txt</span>
+          <input type="checkbox" id="respectRobots" checked />
+        </label>
+      </div>
+
+      <details class="advanced">
+        <summary>高级设置</summary>
+
+        <div class="row">
+          <label class="field">
+            <span>最大页面数</span>
+            <input type="number" id="maxPages" min="1" max="20000" value="500" />
+          </label>
+          <label class="field">
+            <span>最大图片数</span>
+            <input type="number" id="maxImages" min="1" max="50000" value="2000" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最长运行时间（秒）</span>
+            <input type="number" id="maxDurationSec" min="5" max="86400" value="1800" />
+          </label>
+          <label class="field">
+            <span>单图最大体积（MB）</span>
+            <input type="number" id="maxImageMB" min="0.1" max="500" step="0.1" value="30" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最小宽度（像素）</span>
+            <input type="number" id="minWidth" min="0" max="50000" value="0" />
+          </label>
+          <label class="field">
+            <span>最小高度（像素）</span>
+            <input type="number" id="minHeight" min="0" max="50000" value="0" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>最小图片大小（KB）</span>
+            <input type="number" id="minImageBytesKB" min="0" max="512000" value="0" />
+          </label>
+          <label class="field">
+            <span>允许格式（逗号分隔）</span>
+            <input type="text" id="allowedFormats" placeholder="留空=全部，如 jpg,png,webp" autocomplete="off" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>允许的图片域名（逗号分隔，可选）</span>
+          <input type="text" id="allowedImageHosts" placeholder="如 cdn.example.com, img.example.net" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>包含路径规则（逗号分隔，可选）</span>
+          <input type="text" id="includePaths" placeholder="如 /photos/*, /blog/*；留空=不限" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>排除路径规则（逗号分隔，可选）</span>
+          <input type="text" id="excludePaths" placeholder="如 /private/*, *.pdf" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>User-Agent</span>
+          <input type="text" id="userAgent" placeholder="留空使用默认 UA" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Referer（可选）</span>
+          <input type="text" id="referer" placeholder="https://example.com/" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Cookie（可选，不写入磁盘）</span>
+          <input type="password" id="cookie" placeholder="仅本次任务内存使用，不保存" autocomplete="off" />
+        </label>
+      </details>
+
+      <div class="actions">
+        <button type="submit" id="start-btn" class="btn primary">开始采集</button>
+        <button type="button" id="stop-btn" class="btn danger" disabled>停止</button>
+      </div>
+    </form>
+
+    <div class="panel history">
+      <div class="panel-title">历史任务</div>
+      <select id="history-select"><option value="">当前任务</option></select>
+      <div id="history-meta" class="history-meta"></div>
+      <div id="task-actions" class="task-actions" style="display:none">
+        <button type="button" id="resume-btn" class="task-btn">继续采集</button>
+        <button type="button" id="retry-btn" class="task-btn">重试失败</button>
+        <button type="button" id="delete-task-btn" class="task-btn danger-text">删除任务</button>
+        <a id="export-zip-link" class="task-link" href="#">导出 ZIP</a>
+        <a id="failed-txt-link" class="task-link" href="#" target="_blank" rel="noopener">失败清单</a>
+        <a id="log-link" class="task-link" href="#" target="_blank" rel="noopener">采集日志</a>
+      </div>
+    </div>
+
+    <p class="tip">提示：采集结果保存在本机 downloads 目录；默认禁止访问本机/内网地址；请尊重目标站点版权与 robots 规则。</p>
+  </aside>
+
+  <main class="main">
+    <header class="stats-bar">
+      <div class="stat">
+        <span class="stat-label">状态</span>
+        <span id="state-badge" class="badge idle">空闲</span>
+      </div>
+      <div class="stat"><span class="stat-label">已访问页面</span><span id="stat-pages">0</span></div>
+      <div class="stat"><span class="stat-label">队列页面</span><span id="stat-queued">0</span></div>
+      <div class="stat"><span class="stat-label">图片找到</span><span id="stat-found">0</span></div>
+      <div class="stat"><span class="stat-label">已保存</span><span id="stat-saved">0</span></div>
+      <div class="stat"><span class="stat-label">已过滤/跳过</span><span id="stat-skipped">0</span></div>
+      <div class="stat"><span class="stat-label">失败</span><span id="stat-failed">0</span></div>
+      <div class="stat"><span class="stat-label">已下载大小</span><span id="stat-bytes">0 B</span></div>
+      <div class="stat"><span class="stat-label">耗时</span><span id="stat-time">—</span></div>
+      <div class="stat"><span class="stat-label">限制</span><span id="stat-limit">—</span></div>
+    </header>
+
+    <section class="gallery-wrap">
+      <div class="gallery-head">
+        <h2>采集结果</h2>
+        <span id="gallery-count" class="muted"></span>
+        <div class="gallery-actions">
+          <label class="select-all"><input type="checkbox" id="select-all-page"> 全选本页</label>
+          <button type="button" id="delete-selected" class="danger" disabled>删除选中 (0)</button>
+          <button type="button" id="clear-all" class="danger" title="删除全部采集任务及其图片文件">清空全部</button>
+        </div>
+      </div>
+      <div id="gallery" class="gallery"></div>
+      <div id="pager" class="pager"></div>
+      <div id="empty" class="empty">尚未采集图片。在左侧输入网址后开始。</div>
+    </section>
+
+    <section class="failed-panel">
+      <details>
+        <summary>失败记录（<span id="failed-count">0</span>）</summary>
+        <div id="failed-list" class="failed-list"></div>
+      </details>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
